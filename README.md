@@ -1,5 +1,7 @@
 # The 1/3–2/3 Poset Conjecture — Lean 4 Formalization
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.18985093.svg)](https://doi.org/10.5281/zenodo.18985093)
+
 ## The Result
 
 A formalized combinatorial reduction of the **1/3–2/3 Conjecture**
