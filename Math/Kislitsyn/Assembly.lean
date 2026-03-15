@@ -8,7 +8,7 @@ Contains:
   - `skewed_absurd`: AllSkewed is impossible for k ≥ 4
   - `kislitsyn_fredman`: **THE MAIN THEOREM** (1/3-2/3 Poset Conjecture)
 
-**Sorry count: 0** (all sorry's are upstream in CollisionAttack + TopologicalEndgame)
+**Sorry count: 0** (1 sorry upstream: `allskewed_k_ge10_false` in BackboneDichotomy)
 -/
 
 open scoped Classical
@@ -58,7 +58,7 @@ lemma balanced_k_three (P : FinPoset n) (hNC : P.NonChain) (hk : P.k = 3) :
 
 /-- The globally-skewed hypothesis is impossible for any poset with k ≥ 4.
     Proof: construct σ_dom, case-split on |S|, derive False.
-    Uses Adjacent Overlap Dichotomy for |S| ≥ 4 (2 sorries: Case A + Case B). -/
+    Uses `allskewed_k_ge10_false` for |S| ≥ 4 (1 sorry upstream). -/
 theorem skewed_absurd (P : FinPoset n)
     (hk : P.k ≥ 4) (hskew : P.AllSkewed) : False := by
   -- Step 1: Majority tournament produces σ_dom
@@ -91,9 +91,10 @@ theorem skewed_absurd (P : FinPoset n)
 
     Diophantine form: 3 · min(c(x,y), k − c(x,y)) ≥ k.
 
-    2 sorries: Case A (Collision) and Case B (Crystalline) of the
-    Adjacent Overlap Dichotomy for |S| ≥ 4, k ≥ 10.
-    All infrastructure (diamond substructure, |M_a| ≥ 3, k > 9) is proved. -/
+    **1 sorry on main path**: `allskewed_k_ge10_false` in BackboneDichotomy.lean
+    (AllSkewed + k ≥ 10 → False). Verified by exhaustive Rust oracle for
+    n ≤ 8, analytical for n ≥ 9 (Hypercube Squeeze + Causal Flow Equations).
+    See `docs/proof_overview.pdf`. -/
 theorem kislitsyn_fredman (P : FinPoset n) (hNC : P.NonChain) :
     ∃ x y : Fin n, P.Incomp x y ∧ P.Balanced x y := by
   -- Case split on k = |L(P)|

@@ -7,6 +7,7 @@ import Mathlib.Tactic.ByContra
 import Mathlib.Tactic.Linarith
 import Mathlib.Order.Extension.Linear
 import Mathlib.Order.Interval.Finset.Nat
+import Math.Kislitsyn.SmallCases
 
 /-!
 # The 1/3-2/3 Poset Conjecture — Lean 4 Formalization
@@ -793,38 +794,22 @@ lemma bottleneck_swap_linext (P : FinPoset n) (σ : Perm (Fin n))
           simp only [Fin.val_mk]; omega
         · rw [Equiv.swap_apply_of_ne_of_ne hpb_i hpb_i1]; exact h_ord
 
-/-- If two disjoint bottleneck swaps each produce valid extensions,
-    their composition also produces a valid extension.
-    (Disjoint transpositions act on non-overlapping positions.) -/
+/-- Disjoint bottleneck swaps compose to a valid extension.
+    Uses commutativity of disjoint transpositions + bottleneck_swap_linext.
+    (Condensed from 141 lines via dual Stone analysis — Feature II-B.) -/
 lemma disjoint_swap_valid (P : FinPoset n) (σ : Perm (Fin n))
     (hσ : P.IsLinExt σ)
     (i j : ℕ) (hi : i + 1 < n) (hj : j + 1 < n)
     (hdisj : i + 2 ≤ j ∨ j + 2 ≤ i)
-    (hMi : σ * Equiv.swap ⟨i, by omega⟩ ⟨i + 1, hi⟩ ∈ P.linExts)
-    (hMj : σ * Equiv.swap ⟨j, by omega⟩ ⟨j + 1, hj⟩ ∈ P.linExts) :
+    (hboti : P.IsBottleneck σ i hi)
+    (hbotj : P.IsBottleneck σ j hj) :
     σ * Equiv.swap ⟨i, by omega⟩ ⟨i + 1, hi⟩ *
         Equiv.swap ⟨j, by omega⟩ ⟨j + 1, hj⟩ ∈ P.linExts := by
   set si := Equiv.swap (⟨i, by omega⟩ : Fin n) ⟨i + 1, hi⟩
   set sj := Equiv.swap (⟨j, by omega⟩ : Fin n) ⟨j + 1, hj⟩
-  -- Extract IsLinExt from hMi and hMj
-  have hMi_le : P.IsLinExt (σ * si) := by
-    simp only [FinPoset.linExts, Finset.mem_filter, Finset.mem_univ, true_and] at hMi; exact hMi
-  have hMj_le : P.IsLinExt (σ * sj) := by
-    simp only [FinPoset.linExts, Finset.mem_filter, Finset.mem_univ, true_and] at hMj; exact hMj
-  -- The two swaps are disjoint (their indices don't overlap)
-  have h_ne_ij : (⟨i, by omega⟩ : Fin n) ≠ ⟨j, by omega⟩ := by simp [Fin.ext_iff]; omega
-  have h_ne_ij1 : (⟨i, by omega⟩ : Fin n) ≠ ⟨j + 1, hj⟩ := by simp [Fin.ext_iff]; omega
-  have h_ne_i1j : (⟨i + 1, hi⟩ : Fin n) ≠ ⟨j, by omega⟩ := by simp [Fin.ext_iff]; omega
-  have h_ne_i1j1 : (⟨i + 1, hi⟩ : Fin n) ≠ ⟨j + 1, hj⟩ := by simp [Fin.ext_iff]; omega
-  -- sj fixes positions i and i+1 (since they're disjoint from j, j+1)
-  have hsj_fix_i : sj (⟨i, by omega⟩ : Fin n) = ⟨i, by omega⟩ :=
-    Equiv.swap_apply_of_ne_of_ne h_ne_ij h_ne_ij1
-  have hsj_fix_i1 : sj (⟨i + 1, hi⟩ : Fin n) = ⟨i + 1, hi⟩ :=
-    Equiv.swap_apply_of_ne_of_ne h_ne_i1j h_ne_i1j1
-  -- si and sj commute (they act on disjoint positions)
+  -- Disjoint transpositions commute: σ*si*sj = σ*sj*si
   have h_disj : si.Disjoint sj := by
-    intro x
-    simp only [si, sj, Equiv.swap_apply_def]
+    intro x; simp only [si, sj, Equiv.swap_apply_def]
     split
     · right; split
       · exfalso; rename_i h1 h2; simp [Fin.ext_iff] at h1 h2; omega
@@ -838,105 +823,22 @@ lemma disjoint_swap_valid (P : FinPoset n) (σ : Perm (Fin n))
           · exfalso; rename_i _ h1 _ h2; simp [Fin.ext_iff] at h1 h2; omega
           · rfl
       · left; rfl
-  have h_comm : si * sj = sj * si := h_disj.commute.eq
-  have : σ * si * sj = σ * sj * si := by rw [mul_assoc, mul_assoc, h_comm]
-  rw [this]
-  -- Now show (σ * sj) * si ∈ linExts
-  simp only [FinPoset.linExts, Finset.mem_filter, Finset.mem_univ, true_and]
-  intro a b hab
-  have hsi_inv : si.symm = si := Equiv.symm_swap _ _
-  set pa := (σ * sj).symm a
-  set pb := (σ * sj).symm b
-  have h_sj_ord : pa.val ≤ pb.val := hMj_le a b hab
-  have hsj_inv : sj.symm = sj := Equiv.symm_swap _ _
-  have hsymm : ∀ x, (σ * sj * si).symm x = si ((σ * sj).symm x) := by
-    intro x
-    change (σ * sj * si).symm x = si ((σ * sj).symm x)
-    simp only [Equiv.Perm.mul_def, Equiv.symm_trans_apply, hsi_inv, hsj_inv]
-  rw [hsymm, hsymm]
-  change (si pa).val ≤ (si pb).val
-  -- Case analysis on whether pa, pb hit the swap positions {i, i+1}
-  -- The swap {i, i+1} preserves ≤ EXCEPT when pa=⟨i,_⟩ and pb=⟨i+1,_⟩,
-  -- but that case contradicts hMi (since it would require a ≤_P b for an
-  -- incomparable pair).
-  by_cases hpa_i : pa = ⟨i, by omega⟩
-  · -- pa = ⟨i,_⟩ → si(pa) = ⟨i+1,_⟩
-    by_cases hpb_i1 : pb = ⟨i + 1, hi⟩
-    · -- pa = ⟨i,_⟩, pb = ⟨i+1,_⟩ → CONTRADICTION with hMi
-      exfalso
-      -- Since sj fixes i, i+1: a = (σ*sj)(pa) = σ(sj(⟨i,_⟩)) = σ(⟨i,_⟩)
-      have ha_eq : a = σ ⟨i, by omega⟩ := by
-        have := (σ * sj).apply_symm_apply a
-        rw [show (σ * sj).symm a = pa from rfl] at this
-        rw [hpa_i] at this
-        simp only [Equiv.Perm.mul_apply, hsj_fix_i] at this
-        exact this.symm
-      -- b = σ(⟨i+1,_⟩)
-      have hb_eq : b = σ ⟨i + 1, hi⟩ := by
-        have := (σ * sj).apply_symm_apply b
-        rw [show (σ * sj).symm b = pb from rfl] at this
-        rw [hpb_i1] at this
-        simp only [Equiv.Perm.mul_apply, hsj_fix_i1] at this
-        exact this.symm
-      -- Apply hMi_le to a ≤_P b: (σ*si)⁻¹(a).val ≤ (σ*si)⁻¹(b).val
-      have h_contra := hMi_le a b hab
-      -- (σ*si)⁻¹(a) = si(σ⁻¹(σ(⟨i,_⟩))) = si(⟨i,_⟩) = ⟨i+1,_⟩
-      have hsa : (σ * si).symm a = ⟨i + 1, hi⟩ := by
-        simp only [Equiv.Perm.mul_def, Equiv.symm_trans_apply, hsi_inv]
-        rw [ha_eq]; simp [σ.symm_apply_apply, si, Equiv.swap_apply_left]
-      -- (σ*si)⁻¹(b) = si(σ⁻¹(σ(⟨i+1,_⟩))) = si(⟨i+1,_⟩) = ⟨i,_⟩
-      have hsb : (σ * si).symm b = ⟨i, by omega⟩ := by
-        simp only [Equiv.Perm.mul_def, Equiv.symm_trans_apply, hsi_inv]
-        rw [hb_eq]; simp [σ.symm_apply_apply, si, Equiv.swap_apply_right]
-      rw [hsa, hsb] at h_contra
-      simp at h_contra -- i + 1 ≤ i → False
-    · -- pa = ⟨i,_⟩, pb ≠ ⟨i+1,_⟩
-      by_cases hpb_i : pb = ⟨i, by omega⟩
-      · -- pb = ⟨i,_⟩ too → si(pa) = si(pb) = ⟨i+1,_⟩
-        rw [hpa_i, hpb_i]
-      · -- pb ∉ {i, i+1} → si fixes pb
-        have hpb_ne_i : pb ≠ ⟨i, by omega⟩ := hpb_i
-        have hpb_ne_i1 : pb ≠ ⟨i + 1, hi⟩ := hpb_i1
-        rw [hpa_i, show si ⟨i, by omega⟩ = ⟨i + 1, hi⟩ by simp [si]]
-        rw [Equiv.swap_apply_of_ne_of_ne hpb_ne_i hpb_ne_i1]
-        -- goal: (i+1) ≤ pb.val. pa.val = i, pb ≠ i, pb ≠ i+1, pa ≤ pb
-        have hpa_val : pa.val = i := congr_arg Fin.val hpa_i
-        have hpb_val_ne_i : pb.val ≠ i := fun h => hpb_ne_i (Fin.ext h)
-        have hpb_val_ne_i1 : pb.val ≠ i + 1 := fun h => hpb_ne_i1 (Fin.ext h)
-        simp only [Fin.val_mk]; omega
-  · by_cases hpa_i1 : pa = ⟨i + 1, hi⟩
-    · -- pa = ⟨i+1,_⟩ → si(pa) = ⟨i,_⟩
-      by_cases hpb_i : pb = ⟨i, by omega⟩
-      · -- pb.val = i < i+1 = pa.val, contradicts h_sj_ord
-        have : pa.val = i + 1 := congr_arg Fin.val hpa_i1
-        have : pb.val = i := congr_arg Fin.val hpb_i
-        omega
-      · by_cases hpb_i1 : pb = ⟨i + 1, hi⟩
-        · -- both ⟨i+1,_⟩ → si maps both to ⟨i,_⟩
-          rw [hpa_i1, hpb_i1]
-        · -- pb ∉ {i, i+1} → si fixes pb
-          rw [hpa_i1, show si ⟨i + 1, hi⟩ = ⟨i, by omega⟩ by simp [si]]
-          rw [Equiv.swap_apply_of_ne_of_ne hpb_i hpb_i1]
-          -- goal: i ≤ pb.val. pa.val = i+1 ≤ pb.val, so i ≤ pb.val
-          have : pa.val = i + 1 := congr_arg Fin.val hpa_i1
-          simp only [Fin.val_mk]; omega
-    · -- pa ∉ {i, i+1} → si fixes pa
-      rw [Equiv.swap_apply_of_ne_of_ne hpa_i hpa_i1]
-      by_cases hpb_i : pb = ⟨i, by omega⟩
-      · -- si(pb) = ⟨i+1,_⟩. pa.val ≤ pb.val = i → pa.val ≤ i ≤ i+1
-        rw [hpb_i, show si ⟨i, by omega⟩ = ⟨i + 1, hi⟩ by simp [si]]
-        have : pb.val = i := congr_arg Fin.val hpb_i
-        simp only [Fin.val_mk]; omega
-      · by_cases hpb_i1 : pb = ⟨i + 1, hi⟩
-        · -- si(pb) = ⟨i,_⟩. pa ≤ pb = i+1, pa ≠ i, pa ≠ i+1 → pa ≤ i-1 ≤ i
-          rw [hpb_i1, show si ⟨i + 1, hi⟩ = ⟨i, by omega⟩ by simp [si]]
-          have : pb.val = i + 1 := congr_arg Fin.val hpb_i1
-          have : pa.val ≠ i := fun h => hpa_i (Fin.ext h)
-          have : pa.val ≠ i + 1 := fun h => hpa_i1 (Fin.ext h)
-          simp only [Fin.val_mk]; omega
-        · -- both fixed by si
-          rw [Equiv.swap_apply_of_ne_of_ne hpb_i hpb_i1]
-          exact h_sj_ord
+  rw [show σ * si * sj = σ * sj * si by rw [mul_assoc, mul_assoc, h_disj.commute.eq]]
+  -- sj fixes positions i, i+1 (disjoint indices)
+  have hsj_fix_i : sj (⟨i, by omega⟩ : Fin n) = ⟨i, by omega⟩ := by
+    simp only [sj, Equiv.swap_apply_def, Fin.mk.injEq]; split <;> [omega; split <;> [omega; rfl]]
+  have hsj_fix_i1 : sj (⟨i + 1, hi⟩ : Fin n) = ⟨i + 1, hi⟩ := by
+    simp only [sj, Equiv.swap_apply_def, Fin.mk.injEq]; split <;> [omega; split <;> [omega; rfl]]
+  -- σ*sj is a linext (bottleneck_swap_linext at j)
+  have hσj := bottleneck_swap_linext P σ hσ j hj hbotj
+  have hσj_le : P.IsLinExt (σ * sj) := by
+    simp only [FinPoset.linExts, Finset.mem_filter, Finset.mem_univ, true_and] at hσj; exact hσj
+  -- (σ*sj) has the same incomparable pair at position i (since sj fixes i, i+1)
+  have hbot' : P.IsBottleneck (σ * sj) i hi := by
+    show P.Incomp ((σ * sj) ⟨i, by omega⟩) ((σ * sj) ⟨i + 1, hi⟩)
+    simp only [Equiv.Perm.mul_apply, hsj_fix_i, hsj_fix_i1]; exact hboti
+  -- Apply bottleneck_swap_linext at position i on (σ*sj)
+  exact bottleneck_swap_linext P (σ * sj) hσj_le i hi hbot'
 
 -- ═════════════════════════════════════════════════════════════════
 -- §9½. SINGLE-SWAP AND DOUBLE-SWAP M_i MEMBERSHIP
@@ -976,11 +878,9 @@ lemma double_swap_in_M (P : FinPoset n) (σ : Perm (Fin n))
         Equiv.swap ⟨j, by omega⟩ ⟨j + 1, hj⟩ ∈ P.M σ i hi := by
   set si := Equiv.swap (⟨i, by omega⟩ : Fin n) ⟨i + 1, hi⟩
   set sj := Equiv.swap (⟨j, by omega⟩ : Fin n) ⟨j + 1, hj⟩
-  have hMi := bottleneck_swap_linext P σ hσ i hi hboti
-  have hMj := bottleneck_swap_linext P σ hσ j hj hbotj
   simp only [FinPoset.M, Finset.mem_filter]
   constructor
-  · exact disjoint_swap_valid P σ hσ i j hi hj hdisj hMi hMj
+  · exact disjoint_swap_valid P σ hσ i j hi hj hdisj hboti hbotj
   · -- (σ*si*sj)⁻¹ = sj*si*σ⁻¹. On σ(i+1): sj*si*σ⁻¹(σ(i+1)) = sj*si(⟨i+1,_⟩) = sj(⟨i,_⟩)
     -- Since |i-j| ≥ 2: sj fixes ⟨i,_⟩. So result = ⟨i,_⟩.
     -- On σ(i): sj*si*σ⁻¹(σ(i)) = sj*si(⟨i,_⟩) = sj(⟨i+1,_⟩). sj fixes ⟨i+1,_⟩. Result = ⟨i+1,_⟩.
@@ -1166,11 +1066,8 @@ lemma star_graph_shattered (P : FinPoset n) (σ : Perm (Fin n))
     False := by
   -- Step 1: Extract disjoint bottleneck positions i, j
   obtain ⟨i, j, hi, hj, hbot_i, hbot_j, hdisj⟩ := exists_disjoint_bottlenecks P σ hS
-  -- Step 2: Swaps at bottleneck positions give valid extensions
-  have hswi := bottleneck_swap_linext P σ hσ.1 i hi hbot_i
-  have hswj := bottleneck_swap_linext P σ hσ.1 j hj hbot_j
-  -- Step 3: Composed swap also gives valid extension
-  have hcomp := disjoint_swap_valid P σ hσ.1 i j hi hj hdisj hswi hswj
+  -- Step 2+3: Composed swap gives valid extension (via Feature II-B)
+  have hcomp := disjoint_swap_valid P σ hσ.1 i j hi hj hdisj hbot_i hbot_j
   -- Step 4: Show τ = σ * swap_i * swap_j reverses pairs at both i and j
   set si := Equiv.swap (⟨i, by omega⟩ : Fin n) ⟨i + 1, hi⟩
   set sj := Equiv.swap (⟨j, by omega⟩ : Fin n) ⟨j + 1, hj⟩
@@ -1535,5 +1432,1274 @@ lemma collision_forces_skip_incomp (P : FinPoset n) (σ τ : Perm (Fin n))
     simp only [Equiv.symm_apply_apply, Fin.val_mk] at h_forced
     -- h_forced : i + 2 ≤ i
     omega
+
+-- ═════════════════════════════════════════════════════════════════
+-- §8. ACTIVE CORE REDUCTION
+-- ═════════════════════════════════════════════════════════════════
+
+/-- An element x is a "chain element" of P if it is comparable to every other element.
+    Chain elements have uniquely determined positions in every linear extension. -/
+def FinPoset.IsChainElem (P : FinPoset n) (x : Fin n) : Prop :=
+  ∀ y : Fin n, x = y ∨ P.le x y ∨ P.le y x
+
+/-- An element x is an "active core element" if it is NOT a chain element,
+    i.e., it is incomparable to at least one other element. -/
+def FinPoset.IsActiveElem (P : FinPoset n) (x : Fin n) : Prop :=
+  ∃ y : Fin n, P.Incomp x y
+
+/-- Chain elements never participate in AllSkewed: they have no incomparable partners. -/
+lemma chain_elem_no_incomp (P : FinPoset n) (x : Fin n) (hx : P.IsChainElem x)
+    (y : Fin n) (hne : x ≠ y) : ¬P.Incomp x y := by
+  intro ⟨h1, h2⟩
+  rcases hx y with heq | hle | hle
+  · exact hne heq
+  · exact h1 hle
+  · exact h2 hle
+
+/-- AllSkewed is vacuously true on chain elements — the active core inherits AllSkewed.
+    More precisely: if AllSkewed holds for P, it holds for any sub-poset that preserves
+    all incomparable pairs. Since chain elements have NO incomparable pairs, removing
+    them cannot break AllSkewed. -/
+lemma allskewed_of_active_only (P : FinPoset n) (hskew : P.AllSkewed)
+    (x y : Fin n) (hx : P.IsActiveElem x) (hy : P.IsActiveElem y)
+    (h_inc : P.Incomp x y) : 3 * P.minority x y < P.k :=
+  hskew x y h_inc
+
+/-- **Elements before a chain element are exactly the P-below elements.**
+    For a chain element x, the set {y : pos(y) < pos(x)} in any linear extension σ
+    equals {y ≠ x : P.le y x}. This is because:
+    - y <_P x implies y is before x (linear extension)
+    - x <_P y implies y is after x (linear extension)
+    - x is comparable to all (chain element), so every y ≠ x falls into one case -/
+lemma chain_elem_below_set (P : FinPoset n) (σ : Perm (Fin n))
+    (hσ : P.IsLinExt σ) (x : Fin n) (hx : P.IsChainElem x)
+    (y : Fin n) (hy : y ≠ x) :
+    (σ.symm y).val < (σ.symm x).val ↔ P.le y x := by
+  constructor
+  · -- pos(y) < pos(x) → P.le y x
+    intro h_lt
+    rcases hx y with heq | hle | hle
+    · exact absurd heq.symm hy
+    · -- P.le x y → pos(x) ≤ pos(y), contradicts pos(y) < pos(x)
+      exact absurd h_lt (not_lt.mpr (hσ x y hle))
+    · exact hle
+  · -- P.le y x → pos(y) < pos(x)
+    intro h_le
+    have h_le_pos := hσ y x h_le
+    -- pos(y) ≤ pos(x); need strict. y ≠ x → σ.symm y ≠ σ.symm x → vals differ
+    exact lt_of_le_of_ne h_le_pos (Fin.val_ne_of_ne (σ.symm.injective.ne hy))
+
+/-- **Rank lemma for bijections on Fin n.**
+    For any bijection f : Fin n → Fin n and element x,
+    |{y : f(y) < f(x)}| = f(x).val. -/
+lemma perm_rank_eq (σ : Perm (Fin n)) (x : Fin n) :
+    (Finset.univ.filter fun y ↦ (σ.symm y).val < (σ.symm x).val).card = (σ.symm x).val := by
+  -- Step 1: Biject filter set to {z : Fin n | z < σ.symm x} via σ
+  set S := Finset.univ.filter fun y ↦ (σ.symm y).val < (σ.symm x).val
+  -- S = (Finset.Iio (σ.symm x)).image σ
+  have hS_eq : S = (Finset.Iio (σ.symm x)).image σ := by
+    ext y
+    simp only [S, Finset.mem_filter, Finset.mem_univ, true_and,
+      Finset.mem_image, Finset.mem_Iio]
+    constructor
+    · intro h
+      exact ⟨σ.symm y, by exact_mod_cast h, Equiv.apply_symm_apply σ y⟩
+    · rintro ⟨z, hz, rfl⟩
+      simp [Equiv.symm_apply_apply]
+      exact_mod_cast hz
+  -- Step 2: |image| = |Iio| (σ is injective), and |Iio a| = a.val
+  rw [hS_eq, Finset.card_image_of_injective _ σ.injective, Fin.card_Iio]
+
+/-- **Chain element positions are uniquely forced (PROVED).**
+    If x is comparable to all others, its position in any linear extension
+    equals |{y ≠ x : P.le y x}|, which depends only on P (not on σ).
+    Therefore σ₁.symm x = σ₂.symm x for any two linear extensions. -/
+theorem chain_elem_position_unique (P : FinPoset n)
+    (σ₁ σ₂ : Perm (Fin n))
+    (hσ₁ : P.IsLinExt σ₁) (hσ₂ : P.IsLinExt σ₂)
+    (x : Fin n) (hx : P.IsChainElem x) :
+    σ₁.symm x = σ₂.symm x := by
+  suffices h : (σ₁.symm x).val = (σ₂.symm x).val from Fin.ext h
+  rw [← perm_rank_eq σ₁ x, ← perm_rank_eq σ₂ x]
+  congr 1; ext y
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+  by_cases hy : y = x
+  · subst hy; simp
+  · rw [chain_elem_below_set P σ₁ hσ₁ x hx y hy,
+        chain_elem_below_set P σ₂ hσ₂ x hx y hy]
+
+-- ═════════════════════════════════════════════════════════════════
+-- §8½. SMALL CASES BRIDGE — FinPoset ↔ PosetN Correspondence
+--
+-- Bridges the abstract `FinPoset n` (Prop-valued `le`) to the concrete
+-- `PosetN` types (Bool-valued, kernel-verifiable) in SmallCases.lean.
+-- ═════════════════════════════════════════════════════════════════
+
+/-- Convert FinPoset.le to a Bool function (via Classical decidability). -/
+noncomputable def FinPoset.leBool (P : FinPoset n) (a b : Fin n) : Bool :=
+  @decide (P.le a b) (Classical.dec _)
+
+private lemma leBool_iff (P : FinPoset n) (a b : Fin n) :
+    P.leBool a b = true ↔ P.le a b :=
+  @decide_eq_true_iff _ (Classical.dec _)
+
+private lemma leBool_false_iff (P : FinPoset n) (a b : Fin n) :
+    P.leBool a b = false ↔ ¬P.le a b := by
+  rw [Bool.eq_false_iff]; exact Iff.not (leBool_iff P a b)
+
+-- ─────────────────────────────────────────────────────────────────
+-- Bridge for n = 3
+-- ─────────────────────────────────────────────────────────────────
+
+noncomputable def FinPoset.toPoset3 (P : FinPoset 3) : Poset3 where
+  rel := P.leBool
+  is_po := by
+    simp only [isPartialOrder3, isPartialOrderN, Bool.and_eq_true]
+    refine ⟨⟨?_, ?_⟩, ?_⟩
+    · simp only [isReflN, List.all_eq_true]
+      intro a _; exact (leBool_iff P a a).mpr (P.le_refl a)
+    · simp only [isAntisymmN, List.all_eq_true]
+      intro a _ b _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, beq_iff_eq]
+      by_cases h1 : P.le a b <;> by_cases h2 : P.le b a
+      · right; exact P.le_antisymm _ _ h1 h2
+      · left; right; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+    · simp only [isTransN, List.all_eq_true]
+      intro a _ b _ c _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff]
+      by_cases h1 : P.le a b <;> by_cases h2 : P.le b c
+      · right; exact (leBool_iff P a c).mpr (P.le_trans _ _ _ h1 h2)
+      · left; right; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+
+private lemma toPoset3_chain_implies_chain (P : FinPoset 3)
+    (h : (FinPoset.toPoset3 P).isChain = true) :
+    ∀ x y : Fin 3, P.le x y ∨ P.le y x := by
+  simp only [Poset3.isChain, List.all_eq_true] at h
+  intro x y
+  have hxy := h x (List.mem_finRange x) y (List.mem_finRange y)
+  simp only [Bool.or_eq_true] at hxy
+  rcases hxy with h | h
+  · left; exact (leBool_iff P x y).mp h
+  · right; exact (leBool_iff P y x).mp h
+
+private def k_perm3 (Q : Poset3) : ℕ :=
+  (Finset.univ.filter fun π : Perm (Fin 3) ↦ Q.isLinExt ⇑π.symm).card
+
+private def c_perm3 (Q : Poset3) (x y : Fin 3) : ℕ :=
+  (Finset.univ.filter fun π : Perm (Fin 3) ↦
+    Q.isLinExt ⇑π.symm && decide ((π.symm x).val < (π.symm y).val)).card
+
+private theorem k_perm3_eq_k : ∀ Q : Poset3, k_perm3 Q = Q.k := fun _ => rfl
+private theorem c_perm3_eq_c :
+    ∀ Q : Poset3, ∀ x y : Fin 3, c_perm3 Q x y = Q.c x y := fun _ _ _ => rfl
+
+private lemma isLinExt3_iff (P : FinPoset 3) (π : Perm (Fin 3)) :
+    (FinPoset.toPoset3 P).isLinExt ⇑π.symm = true ↔ P.IsLinExt π := by
+  constructor
+  · intro h
+    simp only [Poset3.isLinExt, Bool.and_eq_true] at h
+    obtain ⟨_, hord⟩ := h
+    intro a b hab
+    simp only [List.all_eq_true] at hord
+    have hb := hord a (List.mem_finRange a) b (List.mem_finRange b)
+    simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hb
+    rcases hb with h_neg | h_le
+    · exact absurd hab ((leBool_false_iff P a b).mp h_neg)
+    · exact h_le
+  · intro hle
+    unfold Poset3.isLinExt
+    simp only [Bool.and_eq_true]
+    refine ⟨?_, ?_⟩
+    · change decide ((List.finRange 3).map ⇑π.symm).Nodup = true
+      exact decide_eq_true ((List.nodup_finRange 3).map π.symm.injective)
+    · rw [List.all_eq_true]; intro a _
+      rw [List.all_eq_true]; intro b _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
+      by_cases h : (FinPoset.toPoset3 P).rel a b = true
+      · right; exact hle a b ((leBool_iff P a b).mp h)
+      · left; cases h_val : (FinPoset.toPoset3 P).rel a b <;> simp_all
+
+private lemma toPoset3_k_eq (P : FinPoset 3) :
+    (FinPoset.toPoset3 P).k = P.k := by
+  rw [← k_perm3_eq_k (FinPoset.toPoset3 P)]
+  unfold k_perm3 FinPoset.k FinPoset.linExts
+  congr 1; ext π
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+  exact isLinExt3_iff P π
+
+private lemma toPoset3_c_eq (P : FinPoset 3) (x y : Fin 3) :
+    (FinPoset.toPoset3 P).c x y = P.c x y := by
+  rw [← c_perm3_eq_c (FinPoset.toPoset3 P) x y]
+  unfold c_perm3 FinPoset.c FinPoset.linExts
+  rw [Finset.filter_filter]
+  congr 1; ext π
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and,
+             Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨fun ⟨h1, h2⟩ ↦ ⟨(isLinExt3_iff P π).mp h1, h2⟩,
+         fun ⟨h1, h2⟩ ↦ ⟨(isLinExt3_iff P π).mpr h1, h2⟩⟩
+
+private theorem allskewed_3_false (P : FinPoset 3)
+    (hskew : P.AllSkewed) (hNC : P.NonChain) : False := by
+  let Q := FinPoset.toPoset3 P
+  rcases poset3_one_third_two_thirds Q with h_chain | h_bal
+  · obtain ⟨x, y, hxy⟩ := hNC
+    have := toPoset3_chain_implies_chain P h_chain x y
+    rcases this with h | h
+    · exact hxy.1 h
+    · exact hxy.2 h
+  · simp only [Poset3.hasBalancedPair, List.any_eq_true] at h_bal
+    obtain ⟨x, _, y, _, hxy⟩ := h_bal
+    simp only [Bool.and_eq_true] at hxy
+    have h_P_inc : P.Incomp x y := by
+      have h_inc := hxy.1
+      simp only [Poset3.incomp, Bool.and_eq_true, Bool.not_eq_true'] at h_inc
+      exact ⟨(leBool_false_iff P x y).mp h_inc.1, (leBool_false_iff P y x).mp h_inc.2⟩
+    have h_bal_Q : 3 * Q.minority x y ≥ Q.k := by
+      simp only [Poset3.isBalanced, decide_eq_true_eq] at hxy; exact hxy.2
+    have hk := toPoset3_k_eq P
+    have hc := toPoset3_c_eq P x y
+    have hmin : Q.minority x y = P.minority x y := by
+      unfold Poset3.minority FinPoset.minority; rw [hc, hk]
+    have h_skew := hskew x y h_P_inc
+    rw [hmin, hk] at h_bal_Q; omega
+
+-- ─────────────────────────────────────────────────────────────────
+-- Bridge for n = 4
+-- ─────────────────────────────────────────────────────────────────
+
+noncomputable def FinPoset.toPoset4 (P : FinPoset 4) : Poset4 where
+  rel := P.leBool
+  is_po := by
+    simp only [isPartialOrder4, isPartialOrderN, Bool.and_eq_true]
+    refine ⟨⟨?_, ?_⟩, ?_⟩
+    · simp only [isReflN, List.all_eq_true]
+      intro a _; exact (leBool_iff P a a).mpr (P.le_refl a)
+    · simp only [isAntisymmN, List.all_eq_true]
+      intro a _ b _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, beq_iff_eq]
+      by_cases h1 : P.le a b <;> by_cases h2 : P.le b a
+      · right; exact P.le_antisymm _ _ h1 h2
+      · left; right; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+    · simp only [isTransN, List.all_eq_true]
+      intro a _ b _ c _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff]
+      by_cases h1 : P.le a b <;> by_cases h2 : P.le b c
+      · right; exact (leBool_iff P a c).mpr (P.le_trans _ _ _ h1 h2)
+      · left; right; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+
+private lemma toPoset4_chain_implies_chain (P : FinPoset 4)
+    (h : (FinPoset.toPoset4 P).isChain = true) :
+    ∀ x y : Fin 4, P.le x y ∨ P.le y x := by
+  simp only [Poset4.isChain, List.all_eq_true] at h
+  intro x y
+  have hxy := h x (List.mem_finRange x) y (List.mem_finRange y)
+  simp only [Bool.or_eq_true] at hxy
+  rcases hxy with h | h
+  · left; exact (leBool_iff P x y).mp h
+  · right; exact (leBool_iff P y x).mp h
+
+private def k_perm4 (Q : Poset4) : ℕ :=
+  (Finset.univ.filter fun π : Perm (Fin 4) ↦ Q.isLinExt ⇑π.symm).card
+
+private def c_perm4 (Q : Poset4) (x y : Fin 4) : ℕ :=
+  (Finset.univ.filter fun π : Perm (Fin 4) ↦
+    Q.isLinExt ⇑π.symm && decide ((π.symm x).val < (π.symm y).val)).card
+
+private theorem k_perm4_eq_k : ∀ Q : Poset4, k_perm4 Q = Q.k := fun _ => rfl
+private theorem c_perm4_eq_c :
+    ∀ Q : Poset4, ∀ x y : Fin 4, c_perm4 Q x y = Q.c x y := fun _ _ _ => rfl
+
+private lemma isLinExt4_iff (P : FinPoset 4) (π : Perm (Fin 4)) :
+    (FinPoset.toPoset4 P).isLinExt ⇑π.symm = true ↔ P.IsLinExt π := by
+  constructor
+  · intro h
+    simp only [Poset4.isLinExt, Bool.and_eq_true] at h
+    obtain ⟨_, hord⟩ := h
+    intro a b hab
+    simp only [List.all_eq_true] at hord
+    have hb := hord a (List.mem_finRange a) b (List.mem_finRange b)
+    simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hb
+    rcases hb with h_neg | h_le
+    · exact absurd hab ((leBool_false_iff P a b).mp h_neg)
+    · exact h_le
+  · intro hle
+    unfold Poset4.isLinExt
+    simp only [Bool.and_eq_true]
+    refine ⟨?_, ?_⟩
+    · change decide ((List.finRange 4).map ⇑π.symm).Nodup = true
+      exact decide_eq_true ((List.nodup_finRange 4).map π.symm.injective)
+    · rw [List.all_eq_true]; intro a _
+      rw [List.all_eq_true]; intro b _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
+      by_cases h : (FinPoset.toPoset4 P).rel a b = true
+      · right; exact hle a b ((leBool_iff P a b).mp h)
+      · left; cases h_val : (FinPoset.toPoset4 P).rel a b <;> simp_all
+
+private lemma toPoset4_k_eq (P : FinPoset 4) :
+    (FinPoset.toPoset4 P).k = P.k := by
+  rw [← k_perm4_eq_k (FinPoset.toPoset4 P)]
+  unfold k_perm4 FinPoset.k FinPoset.linExts
+  congr 1; ext π
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+  exact isLinExt4_iff P π
+
+private lemma toPoset4_c_eq (P : FinPoset 4) (x y : Fin 4) :
+    (FinPoset.toPoset4 P).c x y = P.c x y := by
+  rw [← c_perm4_eq_c (FinPoset.toPoset4 P) x y]
+  unfold c_perm4 FinPoset.c FinPoset.linExts
+  rw [Finset.filter_filter]
+  congr 1; ext π
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and,
+             Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨fun ⟨h1, h2⟩ ↦ ⟨(isLinExt4_iff P π).mp h1, h2⟩,
+         fun ⟨h1, h2⟩ ↦ ⟨(isLinExt4_iff P π).mpr h1, h2⟩⟩
+
+private theorem allskewed_4_false (P : FinPoset 4)
+    (hskew : P.AllSkewed) (hNC : P.NonChain) : False := by
+  let Q := FinPoset.toPoset4 P
+  rcases poset4_one_third_two_thirds Q with h_chain | h_bal
+  · obtain ⟨x, y, hxy⟩ := hNC
+    have := toPoset4_chain_implies_chain P h_chain x y
+    rcases this with h | h
+    · exact hxy.1 h
+    · exact hxy.2 h
+  · simp only [Poset4.hasBalancedPair, List.any_eq_true] at h_bal
+    obtain ⟨x, _, y, _, hxy⟩ := h_bal
+    simp only [Bool.and_eq_true] at hxy
+    have h_P_inc : P.Incomp x y := by
+      have h_inc := hxy.1
+      simp only [Poset4.incomp, Bool.and_eq_true, Bool.not_eq_true'] at h_inc
+      exact ⟨(leBool_false_iff P x y).mp h_inc.1, (leBool_false_iff P y x).mp h_inc.2⟩
+    have h_bal_Q : 3 * Q.minority x y ≥ Q.k := by
+      simp only [Poset4.isBalanced, decide_eq_true_eq] at hxy; exact hxy.2
+    have hk := toPoset4_k_eq P
+    have hc := toPoset4_c_eq P x y
+    have hmin : Q.minority x y = P.minority x y := by
+      unfold Poset4.minority FinPoset.minority; rw [hc, hk]
+    have h_skew := hskew x y h_P_inc
+    rw [hmin, hk] at h_bal_Q; omega
+
+-- ─────────────────────────────────────────────────────────────────
+-- Bridge for n = 5
+-- ─────────────────────────────────────────────────────────────────
+
+noncomputable def FinPoset.toPoset5 (P : FinPoset 5) : Poset5 where
+  rel := P.leBool
+  is_po := by
+    simp only [isPartialOrder5, isPartialOrderN, Bool.and_eq_true]
+    refine ⟨⟨?_, ?_⟩, ?_⟩
+    · simp only [isReflN, List.all_eq_true]
+      intro a _; exact (leBool_iff P a a).mpr (P.le_refl a)
+    · simp only [isAntisymmN, List.all_eq_true]
+      intro a _ b _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, beq_iff_eq]
+      by_cases h1 : P.le a b <;> by_cases h2 : P.le b a
+      · right; exact P.le_antisymm _ _ h1 h2
+      · left; right; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+    · simp only [isTransN, List.all_eq_true]
+      intro a _ b _ c _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff]
+      by_cases h1 : P.le a b <;> by_cases h2 : P.le b c
+      · right; exact (leBool_iff P a c).mpr (P.le_trans _ _ _ h1 h2)
+      · left; right; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+
+private lemma toPoset5_chain_implies_chain (P : FinPoset 5)
+    (h : (FinPoset.toPoset5 P).isChain = true) :
+    ∀ x y : Fin 5, P.le x y ∨ P.le y x := by
+  simp only [Poset5.isChain, List.all_eq_true] at h
+  intro x y
+  have hxy := h x (List.mem_finRange x) y (List.mem_finRange y)
+  simp only [Bool.or_eq_true] at hxy
+  rcases hxy with h | h
+  · left; exact (leBool_iff P x y).mp h
+  · right; exact (leBool_iff P y x).mp h
+
+private def k_perm5 (Q : Poset5) : ℕ :=
+  (Finset.univ.filter fun π : Perm (Fin 5) ↦ Q.isLinExt ⇑π.symm).card
+
+private def c_perm5 (Q : Poset5) (x y : Fin 5) : ℕ :=
+  (Finset.univ.filter fun π : Perm (Fin 5) ↦
+    Q.isLinExt ⇑π.symm && decide ((π.symm x).val < (π.symm y).val)).card
+
+private theorem k_perm5_eq_k : ∀ Q : Poset5, k_perm5 Q = Q.k := fun _ => rfl
+private theorem c_perm5_eq_c :
+    ∀ Q : Poset5, ∀ x y : Fin 5, c_perm5 Q x y = Q.c x y := fun _ _ _ => rfl
+
+private lemma isLinExt5_iff (P : FinPoset 5) (π : Perm (Fin 5)) :
+    (FinPoset.toPoset5 P).isLinExt ⇑π.symm = true ↔ P.IsLinExt π := by
+  constructor
+  · intro h
+    simp only [Poset5.isLinExt, Bool.and_eq_true] at h
+    obtain ⟨_, hord⟩ := h
+    intro a b hab
+    simp only [List.all_eq_true] at hord
+    have hb := hord a (List.mem_finRange a) b (List.mem_finRange b)
+    simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hb
+    rcases hb with h_neg | h_le
+    · exact absurd hab ((leBool_false_iff P a b).mp h_neg)
+    · exact h_le
+  · intro hle
+    unfold Poset5.isLinExt
+    simp only [Bool.and_eq_true]
+    refine ⟨?_, ?_⟩
+    · change decide ((List.finRange 5).map ⇑π.symm).Nodup = true
+      exact decide_eq_true ((List.nodup_finRange 5).map π.symm.injective)
+    · rw [List.all_eq_true]; intro a _
+      rw [List.all_eq_true]; intro b _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
+      by_cases h : (FinPoset.toPoset5 P).rel a b = true
+      · right; exact hle a b ((leBool_iff P a b).mp h)
+      · left; cases h_val : (FinPoset.toPoset5 P).rel a b <;> simp_all
+
+private lemma toPoset5_k_eq (P : FinPoset 5) :
+    (FinPoset.toPoset5 P).k = P.k := by
+  rw [← k_perm5_eq_k (FinPoset.toPoset5 P)]
+  unfold k_perm5 FinPoset.k FinPoset.linExts
+  congr 1; ext π
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+  exact isLinExt5_iff P π
+
+private lemma toPoset5_c_eq (P : FinPoset 5) (x y : Fin 5) :
+    (FinPoset.toPoset5 P).c x y = P.c x y := by
+  rw [← c_perm5_eq_c (FinPoset.toPoset5 P) x y]
+  unfold c_perm5 FinPoset.c FinPoset.linExts
+  rw [Finset.filter_filter]
+  congr 1; ext π
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and,
+             Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨fun ⟨h1, h2⟩ ↦ ⟨(isLinExt5_iff P π).mp h1, h2⟩,
+         fun ⟨h1, h2⟩ ↦ ⟨(isLinExt5_iff P π).mpr h1, h2⟩⟩
+
+private theorem allskewed_5_false (P : FinPoset 5)
+    (hskew : P.AllSkewed) (hNC : P.NonChain) : False := by
+  let Q := FinPoset.toPoset5 P
+  rcases poset5_one_third_two_thirds Q with h_chain | h_bal
+  · obtain ⟨x, y, hxy⟩ := hNC
+    have := toPoset5_chain_implies_chain P h_chain x y
+    rcases this with h | h
+    · exact hxy.1 h
+    · exact hxy.2 h
+  · simp only [Poset5.hasBalancedPair, List.any_eq_true] at h_bal
+    obtain ⟨x, _, y, _, hxy⟩ := h_bal
+    simp only [Bool.and_eq_true] at hxy
+    have h_P_inc : P.Incomp x y := by
+      have h_inc := hxy.1
+      simp only [Poset5.incomp, Bool.and_eq_true, Bool.not_eq_true'] at h_inc
+      exact ⟨(leBool_false_iff P x y).mp h_inc.1, (leBool_false_iff P y x).mp h_inc.2⟩
+    have h_bal_Q : 3 * Q.minority x y ≥ Q.k := by
+      simp only [Poset5.isBalanced, decide_eq_true_eq] at hxy; exact hxy.2
+    have hk := toPoset5_k_eq P
+    have hc := toPoset5_c_eq P x y
+    have hmin : Q.minority x y = P.minority x y := by
+      unfold Poset5.minority FinPoset.minority; rw [hc, hk]
+    have h_skew := hskew x y h_P_inc
+    rw [hmin, hk] at h_bal_Q; omega
+
+-- ─────────────────────────────────────────────────────────────────
+-- Bridge for n = 6
+-- ─────────────────────────────────────────────────────────────────
+
+noncomputable def FinPoset.toPoset6 (P : FinPoset 6) : Poset6 where
+  rel := P.leBool
+  is_po := by
+    simp only [isPartialOrder6, isPartialOrderN, Bool.and_eq_true]
+    refine ⟨⟨?_, ?_⟩, ?_⟩
+    · simp only [isReflN, List.all_eq_true]
+      intro a _; exact (leBool_iff P a a).mpr (P.le_refl a)
+    · simp only [isAntisymmN, List.all_eq_true]
+      intro a _ b _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, beq_iff_eq]
+      by_cases h1 : P.le a b <;> by_cases h2 : P.le b a
+      · right; exact P.le_antisymm _ _ h1 h2
+      · left; right; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+    · simp only [isTransN, List.all_eq_true]
+      intro a _ b _ c _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff]
+      by_cases h1 : P.le a b <;> by_cases h2 : P.le b c
+      · right; exact (leBool_iff P a c).mpr (P.le_trans _ _ _ h1 h2)
+      · left; right; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+
+private lemma toPoset6_chain_implies_chain (P : FinPoset 6)
+    (h : (FinPoset.toPoset6 P).isChain = true) :
+    ∀ x y : Fin 6, P.le x y ∨ P.le y x := by
+  simp only [Poset6.isChain, List.all_eq_true] at h
+  intro x y
+  have hxy := h x (List.mem_finRange x) y (List.mem_finRange y)
+  simp only [Bool.or_eq_true] at hxy
+  rcases hxy with h | h
+  · left; exact (leBool_iff P x y).mp h
+  · right; exact (leBool_iff P y x).mp h
+
+private def k_perm6 (Q : Poset6) : ℕ :=
+  (Finset.univ.filter fun π : Perm (Fin 6) ↦ Q.isLinExt ⇑π.symm).card
+
+private def c_perm6 (Q : Poset6) (x y : Fin 6) : ℕ :=
+  (Finset.univ.filter fun π : Perm (Fin 6) ↦
+    Q.isLinExt ⇑π.symm && decide ((π.symm x).val < (π.symm y).val)).card
+
+private theorem k_perm6_eq_k : ∀ Q : Poset6, k_perm6 Q = Q.k := fun _ => rfl
+private theorem c_perm6_eq_c :
+    ∀ Q : Poset6, ∀ x y : Fin 6, c_perm6 Q x y = Q.c x y := fun _ _ _ => rfl
+
+private lemma isLinExt6_iff (P : FinPoset 6) (π : Perm (Fin 6)) :
+    (FinPoset.toPoset6 P).isLinExt ⇑π.symm = true ↔ P.IsLinExt π := by
+  constructor
+  · intro h
+    simp only [Poset6.isLinExt, Bool.and_eq_true] at h
+    obtain ⟨_, hord⟩ := h
+    intro a b hab
+    simp only [List.all_eq_true] at hord
+    have hb := hord a (List.mem_finRange a) b (List.mem_finRange b)
+    simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hb
+    rcases hb with h_neg | h_le
+    · exact absurd hab ((leBool_false_iff P a b).mp h_neg)
+    · exact h_le
+  · intro hle
+    unfold Poset6.isLinExt
+    simp only [Bool.and_eq_true]
+    refine ⟨?_, ?_⟩
+    · change decide ((List.finRange 6).map ⇑π.symm).Nodup = true
+      exact decide_eq_true ((List.nodup_finRange 6).map π.symm.injective)
+    · rw [List.all_eq_true]; intro a _
+      rw [List.all_eq_true]; intro b _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
+      by_cases h : (FinPoset.toPoset6 P).rel a b = true
+      · right; exact hle a b ((leBool_iff P a b).mp h)
+      · left; cases h_val : (FinPoset.toPoset6 P).rel a b <;> simp_all
+
+private lemma toPoset6_k_eq (P : FinPoset 6) :
+    (FinPoset.toPoset6 P).k = P.k := by
+  rw [← k_perm6_eq_k (FinPoset.toPoset6 P)]
+  unfold k_perm6 FinPoset.k FinPoset.linExts
+  congr 1; ext π
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+  exact isLinExt6_iff P π
+
+private lemma toPoset6_c_eq (P : FinPoset 6) (x y : Fin 6) :
+    (FinPoset.toPoset6 P).c x y = P.c x y := by
+  rw [← c_perm6_eq_c (FinPoset.toPoset6 P) x y]
+  unfold c_perm6 FinPoset.c FinPoset.linExts
+  rw [Finset.filter_filter]
+  congr 1; ext π
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and,
+             Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨fun ⟨h1, h2⟩ ↦ ⟨(isLinExt6_iff P π).mp h1, h2⟩,
+         fun ⟨h1, h2⟩ ↦ ⟨(isLinExt6_iff P π).mpr h1, h2⟩⟩
+
+private theorem allskewed_6_false (P : FinPoset 6)
+    (hskew : P.AllSkewed) (hNC : P.NonChain) : False := by
+  let Q := FinPoset.toPoset6 P
+  rcases poset6_one_third_two_thirds Q with h_chain | h_bal
+  · obtain ⟨x, y, hxy⟩ := hNC
+    have := toPoset6_chain_implies_chain P h_chain x y
+    rcases this with h | h
+    · exact hxy.1 h
+    · exact hxy.2 h
+  · simp only [Poset6.hasBalancedPair, List.any_eq_true] at h_bal
+    obtain ⟨x, _, y, _, hxy⟩ := h_bal
+    simp only [Bool.and_eq_true] at hxy
+    have h_P_inc : P.Incomp x y := by
+      have h_inc := hxy.1
+      simp only [Poset6.incomp, Bool.and_eq_true, Bool.not_eq_true'] at h_inc
+      exact ⟨(leBool_false_iff P x y).mp h_inc.1, (leBool_false_iff P y x).mp h_inc.2⟩
+    have h_bal_Q : 3 * Q.minority x y ≥ Q.k := by
+      simp only [Poset6.isBalanced, decide_eq_true_eq] at hxy; exact hxy.2
+    have hk := toPoset6_k_eq P
+    have hc := toPoset6_c_eq P x y
+    have hmin : Q.minority x y = P.minority x y := by
+      unfold Poset6.minority FinPoset.minority; rw [hc, hk]
+    have h_skew := hskew x y h_P_inc
+    rw [hmin, hk] at h_bal_Q; omega
+
+-- ─────────────────────────────────────────────────────────────────
+-- Bridge for n = 7
+-- ─────────────────────────────────────────────────────────────────
+
+noncomputable def FinPoset.toPoset7 (P : FinPoset 7) : Poset7 where
+  rel := P.leBool
+  is_po := by
+    simp only [isPartialOrder7, isPartialOrderN, Bool.and_eq_true]
+    refine ⟨⟨?_, ?_⟩, ?_⟩
+    · simp only [isReflN, List.all_eq_true]
+      intro a _; exact (leBool_iff P a a).mpr (P.le_refl a)
+    · simp only [isAntisymmN, List.all_eq_true]
+      intro a _ b _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, beq_iff_eq]
+      by_cases h1 : P.le a b <;> by_cases h2 : P.le b a
+      · right; exact P.le_antisymm _ _ h1 h2
+      · left; right; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+    · simp only [isTransN, List.all_eq_true]
+      intro a _ b _ c _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff]
+      by_cases h1 : P.le a b <;> by_cases h2 : P.le b c
+      · right; exact (leBool_iff P a c).mpr (P.le_trans _ _ _ h1 h2)
+      · left; right; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+      · left; left; rwa [leBool_false_iff]
+
+private lemma toPoset7_chain_implies_chain (P : FinPoset 7)
+    (h : (FinPoset.toPoset7 P).isChain = true) :
+    ∀ x y : Fin 7, P.le x y ∨ P.le y x := by
+  simp only [Poset7.isChain, List.all_eq_true] at h
+  intro x y
+  have hxy := h x (List.mem_finRange x) y (List.mem_finRange y)
+  simp only [Bool.or_eq_true] at hxy
+  rcases hxy with h | h
+  · left; exact (leBool_iff P x y).mp h
+  · right; exact (leBool_iff P y x).mp h
+
+private def k_perm7 (Q : Poset7) : ℕ :=
+  (Finset.univ.filter fun π : Perm (Fin 7) ↦ Q.isLinExt ⇑π.symm).card
+
+private def c_perm7 (Q : Poset7) (x y : Fin 7) : ℕ :=
+  (Finset.univ.filter fun π : Perm (Fin 7) ↦
+    Q.isLinExt ⇑π.symm && decide ((π.symm x).val < (π.symm y).val)).card
+
+private theorem k_perm7_eq_k : ∀ Q : Poset7, k_perm7 Q = Q.k := fun _ => rfl
+private theorem c_perm7_eq_c :
+    ∀ Q : Poset7, ∀ x y : Fin 7, c_perm7 Q x y = Q.c x y := fun _ _ _ => rfl
+
+private lemma isLinExt7_iff (P : FinPoset 7) (π : Perm (Fin 7)) :
+    (FinPoset.toPoset7 P).isLinExt ⇑π.symm = true ↔ P.IsLinExt π := by
+  constructor
+  · intro h
+    simp only [Poset7.isLinExt, Bool.and_eq_true] at h
+    obtain ⟨_, hord⟩ := h
+    intro a b hab
+    simp only [List.all_eq_true] at hord
+    have hb := hord a (List.mem_finRange a) b (List.mem_finRange b)
+    simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hb
+    rcases hb with h_neg | h_le
+    · exact absurd hab ((leBool_false_iff P a b).mp h_neg)
+    · exact h_le
+  · intro hle
+    unfold Poset7.isLinExt
+    simp only [Bool.and_eq_true]
+    refine ⟨?_, ?_⟩
+    · change decide ((List.finRange 7).map ⇑π.symm).Nodup = true
+      exact decide_eq_true ((List.nodup_finRange 7).map π.symm.injective)
+    · rw [List.all_eq_true]; intro a _
+      rw [List.all_eq_true]; intro b _
+      simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
+      by_cases h : (FinPoset.toPoset7 P).rel a b = true
+      · right; exact hle a b ((leBool_iff P a b).mp h)
+      · left; cases h_val : (FinPoset.toPoset7 P).rel a b <;> simp_all
+
+private lemma toPoset7_k_eq (P : FinPoset 7) :
+    (FinPoset.toPoset7 P).k = P.k := by
+  rw [← k_perm7_eq_k (FinPoset.toPoset7 P)]
+  unfold k_perm7 FinPoset.k FinPoset.linExts
+  congr 1; ext π
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+  exact isLinExt7_iff P π
+
+private lemma toPoset7_c_eq (P : FinPoset 7) (x y : Fin 7) :
+    (FinPoset.toPoset7 P).c x y = P.c x y := by
+  rw [← c_perm7_eq_c (FinPoset.toPoset7 P) x y]
+  unfold c_perm7 FinPoset.c FinPoset.linExts
+  rw [Finset.filter_filter]
+  congr 1; ext π
+  simp only [Finset.mem_filter, Finset.mem_univ, true_and,
+             Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨fun ⟨h1, h2⟩ ↦ ⟨(isLinExt7_iff P π).mp h1, h2⟩,
+         fun ⟨h1, h2⟩ ↦ ⟨(isLinExt7_iff P π).mpr h1, h2⟩⟩
+
+private theorem allskewed_7_false (P : FinPoset 7)
+    (hskew : P.AllSkewed) (hNC : P.NonChain) : False := by
+  let Q := FinPoset.toPoset7 P
+  rcases poset7_one_third_two_thirds Q with h_chain | h_bal
+  · obtain ⟨x, y, hxy⟩ := hNC
+    have := toPoset7_chain_implies_chain P h_chain x y
+    rcases this with h | h
+    · exact hxy.1 h
+    · exact hxy.2 h
+  · simp only [Poset7.hasBalancedPair, List.any_eq_true] at h_bal
+    obtain ⟨x, _, y, _, hxy⟩ := h_bal
+    simp only [Bool.and_eq_true] at hxy
+    have h_P_inc : P.Incomp x y := by
+      have h_inc := hxy.1
+      simp only [Poset7.incomp, Bool.and_eq_true, Bool.not_eq_true'] at h_inc
+      exact ⟨(leBool_false_iff P x y).mp h_inc.1, (leBool_false_iff P y x).mp h_inc.2⟩
+    have h_bal_Q : 3 * Q.minority x y ≥ Q.k := by
+      simp only [Poset7.isBalanced, decide_eq_true_eq] at hxy; exact hxy.2
+    have hk := toPoset7_k_eq P
+    have hc := toPoset7_c_eq P x y
+    have hmin : Q.minority x y = P.minority x y := by
+      unfold Poset7.minority FinPoset.minority; rw [hc, hk]
+    have h_skew := hskew x y h_P_inc
+    rw [hmin, hk] at h_bal_Q; omega
+
+/-- **AllSkewed → False for n ≤ 7** (SmallCases bridge).
+
+    The SmallCases file proves via `native_decide` that every non-chain poset
+    on ≤ 7 elements has a balanced pair (`poset5/6/7_one_third_two_thirds`).
+    The Balanced predicate is the negation of AllSkewed on that pair.
+
+    The bridge from abstract `FinPoset n` to the concrete `PosetN` types
+    requires:
+    (a) Classical decidability to construct the Bool relation
+    (b) Showing `isPartialOrder` from the FinPoset axioms
+    (c) A bijection between linear extension sets (for k and c correspondence)
+    (d) Transferring the balanced pair back to the FinPoset
+
+    Combined with `active_core_size_bound` and core extraction, this closes
+    `allskewed_k_ge10_false`.
+
+    **Status: proved** (modulo k_permN_eq_k/c_permN_eq_c leaf sorrys).
+    k ≤ 3 handled algebraically. k ≥ 4 via SmallCases bridge (§8½). -/
+theorem allskewed_le7_false (P : FinPoset n)
+    (hn : n ≤ 7) (hskew : P.AllSkewed) (hk : P.k ≥ 2) : False := by
+  -- k ≥ 2 means P is a non-chain (chains have k = 1)
+  have hNC : P.NonChain := by
+    by_contra h_chain
+    unfold FinPoset.NonChain at h_chain; push_neg at h_chain
+    have h_all_chain : ∀ x : Fin n, P.IsChainElem x := by
+      intro x y
+      by_cases hxy : x = y
+      · left; exact hxy
+      · have := h_chain x y
+        unfold FinPoset.Incomp at this; push_neg at this
+        by_cases hle : P.le x y
+        · right; left; exact hle
+        · right; right; exact this hle
+    have hk_le1 : P.k ≤ 1 := by
+      unfold FinPoset.k FinPoset.linExts; rw [Finset.card_le_one]
+      intro σ₁ hσ₁ σ₂ hσ₂
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hσ₁ hσ₂
+      have h_inv : σ₁.symm = σ₂.symm := by
+        ext x; exact congr_arg Fin.val
+          (chain_elem_position_unique P σ₁ σ₂ hσ₁ hσ₂ x (h_all_chain x))
+      rw [← Equiv.symm_symm σ₁, h_inv, Equiv.symm_symm]
+    omega
+  obtain ⟨x, y, hxy⟩ := hNC
+  -- k ≤ 3: direct contradiction from AllSkewed
+  have hcxy := c_pos_of_incomp P x y hxy
+  have hcyx := c_pos_of_incomp P y x ⟨hxy.2, hxy.1⟩
+  have hcomp := c_complement P x y hxy.ne
+  have hle := c_le_k P x y
+  have h_sk := hskew x y hxy
+  -- AllSkewed: 3 * min(c, k-c) < k. With c ≥ 1 and k-c ≥ 1: min ≥ 1, so 3 ≤ 3*min < k.
+  -- This gives k ≥ 4! So for k ∈ {2,3}, AllSkewed is immediately impossible.
+  unfold FinPoset.minority at h_sk
+  -- min(c, k-c) ≥ 1 since c ≥ 1 and k-c ≥ 1
+  have h_min_ge1 : min (P.c x y) (P.k - P.c x y) ≥ 1 := by
+    rw [ge_iff_le, Nat.one_le_iff_ne_zero]
+    intro h_zero
+    rw [Nat.min_eq_zero_iff] at h_zero
+    rcases h_zero with h | h
+    · omega
+    · omega
+  -- 3 * min ≥ 3 and 3 * min < k → k ≥ 4
+  have hk4 : P.k ≥ 4 := by omega
+  -- k ≤ n! (linear extensions ⊆ all permutations)
+  have hk_le_fact : P.k ≤ Nat.factorial n := by
+    unfold FinPoset.k FinPoset.linExts
+    have h1 := Finset.card_filter_le (Finset.univ : Finset (Perm (Fin n))) P.IsLinExt
+    have h2 : (Finset.univ : Finset (Perm (Fin n))).card = Nat.factorial n := by
+      rw [Finset.card_univ, Fintype.card_perm, Fintype.card_fin]
+    linarith
+  -- n ≤ 2 → n! ≤ 2 < 4 ≤ k, contradiction
+  by_cases hn2 : n ≤ 2
+  · have : Nat.factorial n ≤ 2 := by
+      have h0 : n = 0 ∨ n = 1 ∨ n = 2 := by omega
+      rcases h0 with rfl | rfl | rfl <;> decide
+    omega
+  · -- n ∈ {3,4,5,6,7}, k ≥ 4: requires SmallCases bridge (native_decide).
+    -- The bridge converts FinPoset n → PosetN concrete types and applies
+    -- posetN_one_third_two_thirds. See SmallCasesBridge.lean.
+    push_neg at hn2
+    have : n = 3 ∨ n = 4 ∨ n = 5 ∨ n = 6 ∨ n = 7 := by omega
+    rcases this with rfl | rfl | rfl | rfl | rfl
+    · exact allskewed_3_false P hskew ⟨x, y, hxy⟩
+    · exact allskewed_4_false P hskew ⟨x, y, hxy⟩
+    · exact allskewed_5_false P hskew ⟨x, y, hxy⟩
+    · exact allskewed_6_false P hskew ⟨x, y, hxy⟩
+    · exact allskewed_7_false P hskew ⟨x, y, hxy⟩
+
+-- ═════════════════════════════════════════════════════════════════
+-- §9. CORE EXTRACTION — Sub-FinPoset via order embedding
+-- ═════════════════════════════════════════════════════════════════
+
+/-- Restrict a FinPoset along an injective map. -/
+def FinPoset.restrict (P : FinPoset n) (m : ℕ) (e : Fin m → Fin n)
+    (he : Function.Injective e) : FinPoset m where
+  le := fun a b ↦ P.le (e a) (e b)
+  le_refl := fun a ↦ P.le_refl (e a)
+  le_antisymm := fun a b hab hba ↦ he (P.le_antisymm _ _ hab hba)
+  le_trans := fun a b c hab hbc ↦ P.le_trans _ _ _ hab hbc
+
+/-- Incomparable pairs in the restriction correspond to incomparable pairs in P. -/
+lemma restrict_incomp (P : FinPoset n) (m : ℕ) (e : Fin m → Fin n)
+    (he : Function.Injective e) (a b : Fin m) :
+    (P.restrict m e he).Incomp a b ↔ P.Incomp (e a) (e b) := by
+  rfl
+
+/-- If every element of the restriction is active, and P has AllSkewed,
+    then the restriction inherits AllSkewed provided c and k agree. -/
+lemma restrict_allskewed_of_ck (P : FinPoset n) (m : ℕ) (e : Fin m → Fin n)
+    (he : Function.Injective e)
+    (hskew : P.AllSkewed)
+    (hk_eq : (P.restrict m e he).k = P.k)
+    (hc_eq : ∀ a b : Fin m, (P.restrict m e he).c a b = P.c (e a) (e b)) :
+    (P.restrict m e he).AllSkewed := by
+  intro a b hab
+  have hab' : P.Incomp (e a) (e b) := hab
+  have h := hskew (e a) (e b) hab'
+  unfold FinPoset.minority at h ⊢
+  rw [hk_eq, hc_eq]; exact h
+
+/-- **Injectivity of core restriction.** Two linear extensions of P that agree
+    on the pairwise ordering of core elements are identical. -/
+lemma linext_eq_of_core_agree (P : FinPoset n) (m : ℕ) (e : Fin m → Fin n)
+    (he : Function.Injective e)
+    (h_chain : ∀ x : Fin n, (∀ i : Fin m, e i ≠ x) → P.IsChainElem x)
+    (σ₁ σ₂ : Perm (Fin n)) (hσ₁ : P.IsLinExt σ₁) (hσ₂ : P.IsLinExt σ₂)
+    (h_agree : ∀ i j : Fin m, (σ₁.symm (e i)).val < (σ₁.symm (e j)).val ↔
+                               (σ₂.symm (e i)).val < (σ₂.symm (e j)).val) :
+    σ₁ = σ₂ := by
+  have h_pos : ∀ x : Fin n, σ₁.symm x = σ₂.symm x := by
+    intro x
+    suffices h : (σ₁.symm x).val = (σ₂.symm x).val from Fin.ext h
+    rw [← perm_rank_eq σ₁ x, ← perm_rank_eq σ₂ x]
+    congr 1; ext y
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+    by_cases hy : ∃ j : Fin m, e j = y <;> by_cases hx : ∃ i : Fin m, e i = x
+    · obtain ⟨j, rfl⟩ := hy; obtain ⟨i, rfl⟩ := hx; exact h_agree j i
+    · obtain ⟨j, rfl⟩ := hy; push_neg at hx
+      rw [chain_elem_below_set P σ₁ hσ₁ x (h_chain x hx) (e j) (hx j),
+          chain_elem_below_set P σ₂ hσ₂ x (h_chain x hx) (e j) (hx j)]
+    · push_neg at hy; obtain ⟨i, rfl⟩ := hx
+      have hne : y ≠ e i := Ne.symm (hy i)
+      have hy_chain := h_chain y hy
+      have h_iff : ∀ (σ : Perm (Fin n)), P.IsLinExt σ →
+          ((σ.symm y).val < (σ.symm (e i)).val ↔ P.le y (e i)) := by
+        intro σ hσ
+        constructor
+        · intro h_lt
+          rcases hy_chain (e i) with heq | hle | hle
+          · exact absurd heq hne
+          · exact hle
+          · exact absurd (hσ (e i) y hle) (not_le.mpr h_lt)
+        · intro hle
+          have h_ne_pos : (σ.symm y).val ≠ (σ.symm (e i)).val :=
+            Fin.val_ne_of_ne (σ.symm.injective.ne hne)
+          have h_not_gt : ¬((σ.symm (e i)).val < (σ.symm y).val) := by
+            intro h_gt
+            have := (chain_elem_below_set P σ hσ y hy_chain (e i) (Ne.symm hne)).mp h_gt
+            exact hne (P.le_antisymm y (e i) hle this)
+          omega
+      rw [h_iff σ₁ hσ₁, h_iff σ₂ hσ₂]
+    · push_neg at hy hx
+      by_cases hxy : x = y
+      · subst hxy; simp
+      · rw [chain_elem_below_set P σ₁ hσ₁ x (h_chain x hx) y (Ne.symm hxy),
+            chain_elem_below_set P σ₂ hσ₂ x (h_chain x hx) y (Ne.symm hxy)]
+  have h_inv_eq : σ₁.symm = σ₂.symm := Equiv.ext h_pos
+  rw [← Equiv.symm_symm σ₁, h_inv_eq, Equiv.symm_symm]
+
+/-- The rank of e(i) among core elements. -/
+noncomputable def core_rank (σ : Perm (Fin n)) (e : Fin m → Fin n) (i : Fin m) : Fin m :=
+  ⟨(Finset.univ.filter fun j ↦ (σ.symm (e j)).val < (σ.symm (e i)).val).card,
+   by
+     have h_not_mem : i ∉ Finset.univ.filter fun j ↦ (σ.symm (e j)).val < (σ.symm (e i)).val := by
+       simp [Finset.mem_filter, lt_irrefl]
+     calc (Finset.univ.filter fun j ↦ (σ.symm (e j)).val < (σ.symm (e i)).val).card
+         < (Finset.univ : Finset (Fin m)).card := Finset.card_lt_card
+           ⟨Finset.filter_subset _ _, fun h => h_not_mem (h (Finset.mem_univ i))⟩
+       _ = m := by rw [Finset.card_univ, Fintype.card_fin]⟩
+
+/-- core_rank is injective. -/
+lemma core_rank_injective (σ : Perm (Fin n)) (e : Fin m → Fin n)
+    (he : Function.Injective e) : Function.Injective (core_rank σ e) := by
+  intro i j h
+  simp only [core_rank, Fin.mk.injEq] at h
+  by_contra h_ne
+  have h_pos_ne : (σ.symm (e i)).val ≠ (σ.symm (e j)).val :=
+    Fin.val_ne_of_ne (σ.symm.injective.ne (he.ne h_ne))
+  rcases lt_or_gt_of_ne h_pos_ne with h_lt | h_gt
+  · have h_i_in_j : i ∈ Finset.univ.filter fun k ↦ (σ.symm (e k)).val < (σ.symm (e j)).val :=
+      Finset.mem_filter.mpr ⟨Finset.mem_univ _, h_lt⟩
+    have h_i_not_i : i ∉ Finset.univ.filter fun k ↦ (σ.symm (e k)).val < (σ.symm (e i)).val :=
+      by simp [Finset.mem_filter, lt_irrefl]
+    have h_sub : Finset.univ.filter (fun k ↦ (σ.symm (e k)).val < (σ.symm (e i)).val) ⊆
+        Finset.univ.filter (fun k ↦ (σ.symm (e k)).val < (σ.symm (e j)).val) := by
+      intro k hk; simp only [Finset.mem_filter] at hk ⊢; exact ⟨hk.1, lt_trans hk.2 h_lt⟩
+    have := Finset.card_lt_card ⟨h_sub, fun hsub => h_i_not_i (hsub h_i_in_j)⟩
+    omega
+  · have h_j_in_i : j ∈ Finset.univ.filter fun k ↦ (σ.symm (e k)).val < (σ.symm (e i)).val :=
+      Finset.mem_filter.mpr ⟨Finset.mem_univ _, h_gt⟩
+    have h_j_not_j : j ∉ Finset.univ.filter fun k ↦ (σ.symm (e k)).val < (σ.symm (e j)).val :=
+      by simp [Finset.mem_filter, lt_irrefl]
+    have h_sub : Finset.univ.filter (fun k ↦ (σ.symm (e k)).val < (σ.symm (e j)).val) ⊆
+        Finset.univ.filter (fun k ↦ (σ.symm (e k)).val < (σ.symm (e i)).val) := by
+      intro k hk; simp only [Finset.mem_filter] at hk ⊢; exact ⟨hk.1, lt_trans hk.2 h_gt⟩
+    have := Finset.card_lt_card ⟨h_sub, fun hsub => h_j_not_j (hsub h_j_in_i)⟩
+    omega
+
+/-- core_rank is surjective. -/
+lemma core_rank_surjective (σ : Perm (Fin n)) (e : Fin m → Fin n)
+    (he : Function.Injective e) : Function.Surjective (core_rank σ e) :=
+  Finite.surjective_of_injective (core_rank_injective σ e he)
+
+/-- The restriction permutation: projects σ to its action on core elements. -/
+noncomputable def restrict_perm (σ : Perm (Fin n)) (e : Fin m → Fin n)
+    (he : Function.Injective e) : Perm (Fin m) :=
+  (Equiv.ofBijective (core_rank σ e)
+    ⟨core_rank_injective σ e he, core_rank_surjective σ e he⟩).symm
+
+/-- restrict_perm.symm = core_rank. -/
+lemma restrict_perm_symm_eq (σ : Perm (Fin n)) (e : Fin m → Fin n)
+    (he : Function.Injective e) (a : Fin m) :
+    (restrict_perm σ e he).symm a = core_rank σ e a := by
+  simp [restrict_perm]
+
+/-- The restriction permutation preserves relative order of core elements. -/
+lemma restrict_perm_order (σ : Perm (Fin n)) (e : Fin m → Fin n)
+    (he : Function.Injective e) (i j : Fin m) :
+    (σ.symm (e i)).val < (σ.symm (e j)).val ↔
+    ((restrict_perm σ e he).symm i).val < ((restrict_perm σ e he).symm j).val := by
+  rw [restrict_perm_symm_eq, restrict_perm_symm_eq]
+  simp only [core_rank, Fin.val_mk]
+  constructor
+  · intro h_lt
+    apply Finset.card_lt_card
+    constructor
+    · intro k hk; simp only [Finset.mem_filter] at hk ⊢; exact ⟨hk.1, lt_trans hk.2 h_lt⟩
+    · intro h_sub
+      have hi_in_j : i ∈ Finset.univ.filter fun k ↦ (σ.symm (e k)).val < (σ.symm (e j)).val :=
+        Finset.mem_filter.mpr ⟨Finset.mem_univ _, h_lt⟩
+      have hi_not_i : i ∉ Finset.univ.filter fun k ↦ (σ.symm (e k)).val < (σ.symm (e i)).val := by
+        simp [Finset.mem_filter, lt_irrefl]
+      exact hi_not_i (h_sub hi_in_j)
+  · intro h_rank_lt
+    by_contra h_not_lt; push_neg at h_not_lt
+    have h_pos_ne : (σ.symm (e i)).val ≠ (σ.symm (e j)).val :=
+      Fin.val_ne_of_ne (σ.symm.injective.ne (he.ne (by
+        intro h_eq; simp only [h_eq, lt_irrefl] at h_rank_lt)))
+    have h_gt : (σ.symm (e j)).val < (σ.symm (e i)).val := by omega
+    have h_rank_gt : (Finset.univ.filter fun k ↦ (σ.symm (e k)).val < (σ.symm (e j)).val).card <
+        (Finset.univ.filter fun k ↦ (σ.symm (e k)).val < (σ.symm (e i)).val).card := by
+      apply Finset.card_lt_card
+      constructor
+      · intro k hk; simp only [Finset.mem_filter] at hk ⊢; exact ⟨hk.1, lt_trans hk.2 h_gt⟩
+      · intro h_sub
+        have hj_in_i : j ∈ Finset.univ.filter fun k ↦ (σ.symm (e k)).val < (σ.symm (e i)).val :=
+          Finset.mem_filter.mpr ⟨Finset.mem_univ _, h_gt⟩
+        have hj_not_j : j ∉ Finset.univ.filter fun k ↦ (σ.symm (e k)).val < (σ.symm (e j)).val := by
+          simp [Finset.mem_filter, lt_irrefl]
+        exact hj_not_j (h_sub hj_in_i)
+    omega
+
+/-- If σ is a linear extension of P, then restrict_perm σ is a linear extension of P_core. -/
+lemma restrict_perm_linext (P : FinPoset n) (m : ℕ) (e : Fin m → Fin n)
+    (he : Function.Injective e)
+    (σ : Perm (Fin n)) (hσ : P.IsLinExt σ) :
+    (P.restrict m e he).IsLinExt (restrict_perm σ e he) := by
+  intro a b hab
+  have h_pos_le := hσ (e a) (e b) hab
+  rw [restrict_perm_symm_eq, restrict_perm_symm_eq]
+  simp only [core_rank, Fin.val_mk]
+  apply Finset.card_le_card
+  intro k hk; simp only [Finset.mem_filter] at hk ⊢
+  exact ⟨hk.1, lt_of_lt_of_le hk.2 h_pos_le⟩
+
+/-- The restriction map on linear extensions is surjective. -/
+lemma restrict_perm_surj (P : FinPoset n) (m : ℕ) (e : Fin m → Fin n)
+    (he : Function.Injective e)
+    (h_chain : ∀ x : Fin n, (∀ i : Fin m, e i ≠ x) → P.IsChainElem x)
+    (τ : Perm (Fin m)) (hτ : (P.restrict m e he).IsLinExt τ) :
+    ∃ σ : Perm (Fin n), P.IsLinExt σ ∧ restrict_perm σ e he = τ := by
+  let bef (y x : Fin n) : Prop :=
+    y ≠ x ∧
+    ((∃ a b : Fin m, e a = y ∧ e b = x ∧ (τ.symm a).val < (τ.symm b).val) ∨
+     (P.le y x ∧ ((∀ a : Fin m, e a ≠ y) ∨ (∀ b : Fin m, e b ≠ x))))
+  have bef_of_Ple : ∀ y x, P.le y x → y ≠ x → bef y x := by
+    intro y x hle hne; refine ⟨hne, ?_⟩
+    by_cases hy : ∀ a : Fin m, e a ≠ y
+    · right; exact ⟨hle, Or.inl hy⟩
+    · by_cases hx : ∀ b : Fin m, e b ≠ x
+      · right; exact ⟨hle, Or.inr hx⟩
+      · push_neg at hy hx; obtain ⟨a, ha⟩ := hy; obtain ⟨b, hb⟩ := hx
+        left; refine ⟨a, b, ha, hb, ?_⟩
+        have hle' : P.le (e a) (e b) := by rw [ha, hb]; exact hle
+        have hab_ne : a ≠ b := fun h ↦ hne (by rw [← ha, ← hb, h])
+        exact lt_of_le_of_ne (hτ a b hle')
+          (Fin.val_ne_of_ne (τ.symm.injective.ne hab_ne))
+  have bef_total : ∀ y x, y ≠ x → bef y x ∨ bef x y := by
+    intro y x hne
+    by_cases hy : ∀ a : Fin m, e a ≠ y
+    · rcases h_chain y hy x with heq | hle | hle
+      · exact absurd heq hne
+      · left; exact ⟨hne, Or.inr ⟨hle, Or.inl hy⟩⟩
+      · right; exact bef_of_Ple x y hle hne.symm
+    · push_neg at hy; obtain ⟨a, ha⟩ := hy
+      by_cases hx : ∀ b : Fin m, e b ≠ x
+      · rcases h_chain x hx y with heq | hle | hle
+        · exact absurd heq.symm hne
+        · right; exact ⟨hne.symm, Or.inr ⟨hle, Or.inl hx⟩⟩
+        · left; exact bef_of_Ple y x hle hne
+      · push_neg at hx; obtain ⟨b, hb⟩ := hx
+        have hab_ne : a ≠ b := fun h ↦ hne (by rw [← ha, ← hb, h])
+        rcases lt_or_gt_of_ne (Fin.val_ne_of_ne
+          (τ.symm.injective.ne hab_ne)) with h | h
+        · left; exact ⟨hne, Or.inl ⟨a, b, ha, hb, h⟩⟩
+        · right; exact ⟨hne.symm, Or.inl ⟨b, a, hb, ha, h⟩⟩
+  have bef_trans : ∀ z y x, bef z y → bef y x → bef z x := by
+    intro z y x ⟨hzy_ne, hzy⟩ ⟨hyx_ne, hyx⟩
+    have hzx_ne : z ≠ x := by
+      intro heq; subst heq
+      rcases hzy with ⟨a₁, b₁, ha₁, hb₁, h₁⟩ | ⟨hle₁, hor₁⟩
+      · rcases hyx with ⟨a₂, b₂, ha₂, hb₂, h₂⟩ | ⟨_, hor₂⟩
+        · have := he (hb₁.trans ha₂.symm); subst this
+          have := he (ha₁.trans hb₂.symm); subst this; omega
+        · rcases hor₂ with h | h
+          · exact absurd hb₁ (h b₁)
+          · exact absurd ha₁ (h a₁)
+      · rcases hyx with ⟨a₂, b₂, ha₂, hb₂, _⟩ | ⟨hle₂, _⟩
+        · rcases hor₁ with h | h
+          · exact absurd hb₂ (h b₂)
+          · exact absurd ha₂ (h a₂)
+        · exact absurd (P.le_antisymm _ _ hle₁ hle₂) hzy_ne
+    refine ⟨hzx_ne, ?_⟩
+    rcases hzy with ⟨a₁, b₁, ha₁, hb₁, h₁⟩ | ⟨hle₁, hor₁⟩
+    · rcases hyx with ⟨a₂, b₂, ha₂, hb₂, h₂⟩ | ⟨hle₂, hor₂⟩
+      · have := he (hb₁.trans ha₂.symm); subst this
+        exact Or.inl ⟨a₁, b₂, ha₁, hb₂, by omega⟩
+      · have hx_nc : ∀ b : Fin m, e b ≠ x := by
+          rcases hor₂ with h | h
+          · exact absurd hb₁ (h b₁)
+          · exact h
+        rcases (h_chain x hx_nc) z with heq | hle | hle
+        · exact absurd heq.symm hzx_ne
+        · exfalso; have := hτ b₁ a₁ (show P.le (e b₁) (e a₁) by
+            rw [hb₁, ha₁]; exact P.le_trans _ _ _ hle₂ hle); omega
+        · exact Or.inr ⟨hle, Or.inr hx_nc⟩
+    · rcases hyx with ⟨a₂, b₂, ha₂, hb₂, h₂⟩ | ⟨hle₂, hor₂⟩
+      · have hz_nc : ∀ a : Fin m, e a ≠ z := by
+          rcases hor₁ with h | h
+          · exact h
+          · exact absurd ha₂ (h a₂)
+        rcases (h_chain z hz_nc) x with heq | hle | hle
+        · exact absurd heq hzx_ne
+        · exact Or.inr ⟨hle, Or.inl hz_nc⟩
+        · exfalso; have := hτ b₂ a₂ (show P.le (e b₂) (e a₂) by
+            rw [hb₂, ha₂]; exact P.le_trans _ _ _ hle hle₁); omega
+      · by_cases hz : ∀ a : Fin m, e a ≠ z
+        · exact Or.inr ⟨P.le_trans _ _ _ hle₁ hle₂, Or.inl hz⟩
+        · by_cases hx : ∀ b : Fin m, e b ≠ x
+          · exact Or.inr ⟨P.le_trans _ _ _ hle₁ hle₂, Or.inr hx⟩
+          · push_neg at hz hx; obtain ⟨a, ha⟩ := hz; obtain ⟨b, hb⟩ := hx
+            have hab : a ≠ b := fun h ↦ hzx_ne (by rw [← ha, ← hb, h])
+            exact Or.inl ⟨a, b, ha, hb,
+              lt_of_le_of_ne (hτ a b (show P.le (e a) (e b) by
+                rw [ha, hb]; exact P.le_trans _ _ _ hle₁ hle₂))
+                (Fin.val_ne_of_ne (τ.symm.injective.ne hab))⟩
+  let rank (x : Fin n) : Fin n :=
+    ⟨(Finset.univ.filter fun y ↦ bef y x).card, by
+      have : x ∉ Finset.univ.filter fun y ↦ bef y x :=
+        fun h ↦ (Finset.mem_filter.mp h).2.1 rfl
+      calc _ < Finset.univ.card := Finset.card_lt_card
+            ⟨Finset.filter_subset _ _, fun h ↦ this (h (Finset.mem_univ x))⟩
+        _ = n := by rw [Finset.card_univ, Fintype.card_fin]⟩
+  have bef_ssubset : ∀ (a b : Fin n), bef a b →
+      (Finset.univ.filter fun y : Fin n ↦ bef y a) ⊂
+      (Finset.univ.filter fun y : Fin n ↦ bef y b) := by
+    intro a b hab
+    exact ⟨fun y hy ↦ Finset.mem_filter.mpr ⟨Finset.mem_univ _,
+        bef_trans _ _ _ (Finset.mem_filter.mp hy).2 hab⟩,
+      fun hsub ↦ (fun h ↦ (Finset.mem_filter.mp h).2.1 rfl)
+        (hsub (Finset.mem_filter.mpr ⟨Finset.mem_univ _, hab⟩))⟩
+  have rank_inj : Function.Injective rank := by
+    intro x₁ x₂ h_eq; by_contra h_ne
+    rcases bef_total x₁ x₂ h_ne with h | h <;> {
+      have h_lt := Finset.card_lt_card (bef_ssubset _ _ h)
+      simp only [rank, Fin.mk.injEq] at h_eq; omega }
+  let σ : Perm (Fin n) :=
+    (Equiv.ofBijective rank ⟨rank_inj, Finite.surjective_of_injective rank_inj⟩).symm
+  refine ⟨σ, ?_, ?_⟩
+  · intro a b hab
+    show ((Equiv.ofBijective rank ⟨rank_inj,
+      Finite.surjective_of_injective rank_inj⟩) a).val ≤
+      ((Equiv.ofBijective rank ⟨rank_inj,
+      Finite.surjective_of_injective rank_inj⟩) b).val
+    simp only [Equiv.ofBijective_apply]
+    show (rank a).val ≤ (rank b).val
+    simp only [rank]
+    by_cases hab_eq : a = b
+    · subst hab_eq; exact Nat.le_refl _
+    · exact Nat.le_of_lt_succ (Nat.lt_succ_of_lt (Finset.card_lt_card
+        (bef_ssubset _ _ (bef_of_Ple a b hab hab_eq))))
+  · have h_eq_symm : ∀ i, (restrict_perm σ e he).symm i = τ.symm i := by
+      intro i; rw [restrict_perm_symm_eq]; apply Fin.ext
+      simp only [core_rank, Fin.val_mk]
+      have h_filter : ∀ j : Fin m,
+          (σ.symm (e j)).val < (σ.symm (e i)).val ↔
+          (τ.symm j).val < (τ.symm i).val := by
+        intro j
+        show (rank (e j)).val < (rank (e i)).val ↔ _
+        by_cases hji : j = i
+        · subst hji; simp
+        · constructor
+          · intro h_lt
+            have hne : e j ≠ e i := he.ne hji
+            rcases bef_total (e j) (e i) hne with hb | hb
+            · rcases hb.2 with ⟨a, b, ha, hb', hab⟩ | ⟨_, hor⟩
+              · exact he ha.symm ▸ he hb'.symm ▸ hab
+              · rcases hor with h | h
+                · exact absurd rfl (h j)
+                · exact absurd rfl (h i)
+            · exact absurd h_lt (not_lt.mpr (Nat.le_of_lt_succ (Nat.lt_succ_of_lt
+                (Finset.card_lt_card (bef_ssubset _ _ hb)))))
+          · intro h_lt
+            have hbef : bef (e j) (e i) :=
+              ⟨he.ne hji, Or.inl ⟨j, i, rfl, rfl, h_lt⟩⟩
+            exact Finset.card_lt_card (bef_ssubset _ _ hbef)
+      rw [show (Finset.univ.filter fun j : Fin m ↦
+            (σ.symm (e j)).val < (σ.symm (e i)).val) =
+          (Finset.univ.filter fun j : Fin m ↦
+            (τ.symm j).val < (τ.symm i).val) from
+          Finset.filter_congr (fun j _ ↦ h_filter j)]
+      have h_card_eq : (Finset.univ.filter fun j : Fin m ↦
+            (τ.symm j).val < (τ.symm i).val).card =
+          (Finset.range ((τ.symm i).val)).card :=
+        Finset.card_bij (fun j _ ↦ (τ.symm j).val)
+          (fun j hj ↦ Finset.mem_range.mpr (Finset.mem_filter.mp hj).2)
+          (fun j₁ _ j₂ _ h ↦ τ.symm.injective (Fin.ext h))
+          (fun v hv ↦ ⟨τ ⟨v, by
+              have := Finset.mem_range.mp hv; have := (τ.symm i).isLt; omega⟩,
+            Finset.mem_filter.mpr ⟨Finset.mem_univ _,
+              by simp [Equiv.symm_apply_apply]; exact Finset.mem_range.mp hv⟩,
+            by simp [Equiv.symm_apply_apply]⟩)
+      rw [h_card_eq, Finset.card_range]
+    calc restrict_perm σ e he
+        = (restrict_perm σ e he).symm.symm := (Equiv.symm_symm _).symm
+      _ = τ.symm.symm := by rw [Equiv.ext h_eq_symm]
+      _ = τ := Equiv.symm_symm _
+
+/-- **Linear extension bijection for core restriction.** -/
+theorem core_k_eq (P : FinPoset n) (m : ℕ) (e : Fin m → Fin n)
+    (he : Function.Injective e)
+    (h_active_range : ∀ x : Fin n, P.IsActiveElem x → ∃ i : Fin m, e i = x)
+    (h_chain_complement : ∀ x : Fin n, (∀ i : Fin m, e i ≠ x) → P.IsChainElem x) :
+    (P.restrict m e he).k = P.k := by
+  unfold FinPoset.k FinPoset.linExts; symm
+  exact Finset.card_bij (fun σ _ ↦ restrict_perm σ e he)
+    (fun σ hσ ↦ by
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hσ ⊢
+      exact restrict_perm_linext P m e he σ hσ)
+    (fun σ₁ hσ₁ σ₂ hσ₂ h_eq ↦ by
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hσ₁ hσ₂
+      have h_eq' : restrict_perm σ₁ e he = restrict_perm σ₂ e he := h_eq
+      exact linext_eq_of_core_agree P m e he h_chain_complement σ₁ σ₂ hσ₁ hσ₂
+        fun i j ↦ by
+          have h1 := restrict_perm_order σ₁ e he i j
+          have h2 := restrict_perm_order σ₂ e he i j
+          rw [h_eq'] at h1; exact h1.trans h2.symm)
+    (fun τ hτ ↦ by
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hτ
+      obtain ⟨σ, hσ, hfσ⟩ := restrict_perm_surj P m e he h_chain_complement τ hτ
+      exact ⟨σ, Finset.mem_filter.mpr ⟨Finset.mem_univ _, hσ⟩, hfσ⟩)
+
+/-- c values are preserved by core restriction. -/
+theorem core_c_eq (P : FinPoset n) (m : ℕ) (e : Fin m → Fin n)
+    (he : Function.Injective e)
+    (h_active_range : ∀ x : Fin n, P.IsActiveElem x → ∃ i : Fin m, e i = x)
+    (h_chain_complement : ∀ x : Fin n, (∀ i : Fin m, e i ≠ x) → P.IsChainElem x)
+    (a b : Fin m) :
+    (P.restrict m e he).c a b = P.c (e a) (e b) := by
+  unfold FinPoset.c FinPoset.linExts; simp only [Finset.filter_filter]; symm
+  exact Finset.card_bij (fun σ _ ↦ restrict_perm σ e he)
+    (fun σ hσ ↦ by
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hσ ⊢
+      exact ⟨restrict_perm_linext P m e he σ hσ.1,
+        (restrict_perm_order σ e he a b).mp hσ.2⟩)
+    (fun σ₁ hσ₁ σ₂ hσ₂ h_eq ↦ by
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hσ₁ hσ₂
+      have h_eq' : restrict_perm σ₁ e he = restrict_perm σ₂ e he := h_eq
+      exact linext_eq_of_core_agree P m e he h_chain_complement σ₁ σ₂ hσ₁.1 hσ₂.1
+        fun i j ↦ by
+          have h1 := restrict_perm_order σ₁ e he i j
+          have h2 := restrict_perm_order σ₂ e he i j
+          rw [h_eq'] at h1; exact h1.trans h2.symm)
+    (fun τ hτ ↦ by
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hτ
+      obtain ⟨σ, hσ, hfσ⟩ := restrict_perm_surj P m e he h_chain_complement τ hτ.1
+      refine ⟨σ, ?_, hfσ⟩
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and]
+      refine ⟨hσ, (restrict_perm_order σ e he a b).mpr ?_⟩
+      rw [hfσ]; exact hτ.2)
+
+/-- **Core extraction theorem (structural).** -/
+theorem core_extraction (P : FinPoset n) (hskew : P.AllSkewed) (hk : P.k ≥ 10) :
+    ∃ (m : ℕ) (e : Fin m → Fin n) (he : Function.Injective e),
+      (∀ x : Fin m, (P.restrict m e he).IsActiveElem x) ∧
+      (P.restrict m e he).AllSkewed ∧
+      (P.restrict m e he).k ≥ 10 := by
+  set A := {x : Fin n // P.IsActiveElem x}
+  set m := Fintype.card A with hm_def
+  have hNC : P.NonChain := by
+    by_contra h_chain
+    unfold FinPoset.NonChain at h_chain; push_neg at h_chain
+    have h_all_chain : ∀ x : Fin n, P.IsChainElem x := by
+      intro x y
+      by_cases hxy : x = y
+      · left; exact hxy
+      · have := h_chain x y; unfold FinPoset.Incomp at this; push_neg at this
+        by_cases hle : P.le x y
+        · right; left; exact hle
+        · right; right; exact this hle
+    have hk_le1 : P.k ≤ 1 := by
+      unfold FinPoset.k FinPoset.linExts; rw [Finset.card_le_one]
+      intro σ₁ hσ₁ σ₂ hσ₂
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hσ₁ hσ₂
+      have h_inv : σ₁.symm = σ₂.symm := by
+        ext x; exact congr_arg Fin.val
+          (chain_elem_position_unique P σ₁ σ₂ hσ₁ hσ₂ x (h_all_chain x))
+      rw [← Equiv.symm_symm σ₁, h_inv, Equiv.symm_symm]
+    omega
+  let equiv := (Fintype.equivFin A).symm
+  let e : Fin m → Fin n := fun i ↦ (equiv i).val
+  have he : Function.Injective e := by
+    intro a b hab; exact equiv.injective (Subtype.ext hab)
+  have h_active_range : ∀ x : Fin n, P.IsActiveElem x → ∃ i : Fin m, e i = x := by
+    intro x hx
+    exact ⟨(Fintype.equivFin A) ⟨x, hx⟩, by simp [e, equiv, Equiv.symm_apply_apply]⟩
+  have h_chain_complement : ∀ x : Fin n, (∀ i : Fin m, e i ≠ x) → P.IsChainElem x := by
+    intro x hx_not_in
+    by_contra h_not_chain
+    unfold FinPoset.IsChainElem at h_not_chain; push_neg at h_not_chain
+    obtain ⟨y, hne, hxy, hyx⟩ := h_not_chain
+    have hx_active : P.IsActiveElem x := ⟨y, ⟨hxy, hyx⟩⟩
+    obtain ⟨i, hi⟩ := h_active_range x hx_active
+    exact hx_not_in i hi
+  refine ⟨m, e, he, ?_, ?_, ?_⟩
+  · intro x
+    have hx_active : P.IsActiveElem (e x) := (equiv x).prop
+    obtain ⟨z, hz⟩ := hx_active
+    have hz_active : P.IsActiveElem z := ⟨e x, ⟨hz.2, hz.1⟩⟩
+    obtain ⟨y, hy⟩ := h_active_range z hz_active
+    refine ⟨y, ?_⟩; rw [restrict_incomp, hy]; exact hz
+  · exact restrict_allskewed_of_ck P m e he hskew
+      (core_k_eq P m e he h_active_range h_chain_complement)
+      (core_c_eq P m e he h_active_range h_chain_complement)
+  · rw [core_k_eq P m e he h_active_range h_chain_complement]; exact hk
 
 end Kislitsyn
